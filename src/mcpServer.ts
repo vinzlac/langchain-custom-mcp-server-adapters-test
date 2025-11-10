@@ -25,46 +25,68 @@ export async function createMCPServer() {
   );
 
   // Liste des outils disponibles
-  server.setRequestHandler(ListToolsRequestSchema, async () => {
-    return {
-      tools: [
-        {
-          name: "search",
-          description:
-            "Recherche des informations sur le web en utilisant Brave Search API",
-          inputSchema: {
-            type: "object",
-            properties: {
-              query: {
-                type: "string",
-                description: "La requête de recherche",
-              },
+  server.setRequestHandler(ListToolsRequestSchema, async (request) => {
+    console.error("[MCP-SERVER] 📥 Requête ListTools reçue");
+    console.error("[MCP-SERVER] 📤 Request payload:", JSON.stringify({
+      method: "tools/list",
+      params: request.params,
+    }, null, 2));
+    
+    const tools = [
+      {
+        name: "search",
+        description:
+          "Recherche des informations sur le web en utilisant Brave Search API",
+        inputSchema: {
+          type: "object",
+          properties: {
+            query: {
+              type: "string",
+              description: "La requête de recherche",
             },
-            required: ["query"],
           },
+          required: ["query"],
         },
-        {
-          name: "weather",
-          description:
-            "Obtient la météo actuelle et les prévisions pour une ville donnée",
-          inputSchema: {
-            type: "object",
-            properties: {
-              city: {
-                type: "string",
-                description: "Le nom de la ville ou le code postal",
-              },
+      },
+      {
+        name: "weather",
+        description:
+          "Obtient la météo actuelle et les prévisions pour une ville donnée",
+        inputSchema: {
+          type: "object",
+          properties: {
+            city: {
+              type: "string",
+              description: "Le nom de la ville ou le code postal",
             },
-            required: ["city"],
           },
+          required: ["city"],
         },
-      ],
-    };
+      },
+    ];
+    const response = { tools };
+    console.error(`[MCP-SERVER] 📤 Réponse ListTools: ${tools.length} outils disponibles`);
+    console.error("[MCP-SERVER] 📥 Response payload:", JSON.stringify({
+      tools: tools.map(tool => ({
+        name: tool.name,
+        description: tool.description,
+        inputSchema: tool.inputSchema,
+      })),
+    }, null, 2));
+    return response;
   });
 
   // Gestion des appels d'outils
   server.setRequestHandler(CallToolRequestSchema, async (request) => {
     const { name, arguments: args } = request.params;
+    
+    console.error(`[MCP-SERVER] 📥 Appel d'outil reçu: "${name}"`);
+    console.error("[MCP-SERVER] 📤 Request payload:", JSON.stringify({
+      method: "tools/call",
+      params: request.params,
+    }, null, 2));
+    
+    const startTime = Date.now();
 
     try {
       switch (name) {
@@ -74,6 +96,17 @@ export async function createMCPServer() {
             throw new Error("Query parameter is required");
           }
 
+          console.error(`[TOOL:search] 🔍 Recherche Brave Search pour: "${query}"`);
+          
+          const apiRequest = {
+            url: "https://api.search.brave.com/res/v1/web/search",
+            params: {
+              q: query,
+              count: 5,
+            },
+          };
+          console.error(`[TOOL:search] 📤 API Request payload:`, JSON.stringify(apiRequest, null, 2));
+          
           const response = await axios.get(
             "https://api.search.brave.com/res/v1/web/search",
             {
@@ -88,6 +121,16 @@ export async function createMCPServer() {
           );
 
           const results = response.data.web?.results || [];
+          console.error(`[TOOL:search] ✅ ${results.length} résultats trouvés`);
+          console.error(`[TOOL:search] 📥 API Response payload:`, JSON.stringify({
+            resultsCount: results.length,
+            results: results.map((r: any) => ({
+              title: r.title,
+              description: r.description?.substring(0, 100) + "...",
+              url: r.url,
+            })),
+          }, null, 2));
+          
           const formattedResults = results
             .map(
               (result: any) =>
@@ -95,7 +138,10 @@ export async function createMCPServer() {
             )
             .join("\n\n");
 
-          return {
+          const duration = Date.now() - startTime;
+          console.error(`[TOOL:search] ⏱️  Temps d'exécution: ${duration}ms`);
+          
+          const mcpResponse = {
             content: [
               {
                 type: "text",
@@ -103,6 +149,16 @@ export async function createMCPServer() {
               },
             ],
           };
+          console.error(`[MCP-SERVER] 📤 Réponse search envoyée (${formattedResults.length} caractères)`);
+          console.error("[MCP-SERVER] 📥 Response payload:", JSON.stringify({
+            content: [{
+              type: mcpResponse.content[0].type,
+              textLength: mcpResponse.content[0].text.length,
+              textPreview: mcpResponse.content[0].text.substring(0, 200) + "...",
+            }],
+          }, null, 2));
+
+          return mcpResponse;
         }
 
         case "weather": {
@@ -111,7 +167,19 @@ export async function createMCPServer() {
             throw new Error("City parameter is required");
           }
 
+          console.error(`[TOOL:weather] 🌤️  Recherche météo pour: "${city}"`);
+
           // Obtenir les coordonnées de la ville
+          console.error(`[TOOL:weather] 🔄 Appel API OpenWeatherMap (géocodage)...`);
+          const geoApiRequest = {
+            url: "http://api.openweathermap.org/geo/1.0/direct",
+            params: {
+              q: city,
+              limit: 1,
+            },
+          };
+          console.error(`[TOOL:weather] 📤 API Request payload (geo):`, JSON.stringify(geoApiRequest, null, 2));
+          
           const geoResponse = await axios.get(
             "http://api.openweathermap.org/geo/1.0/direct",
             {
@@ -128,8 +196,27 @@ export async function createMCPServer() {
           }
 
           const { lat, lon } = geoResponse.data[0];
+          console.error(`[TOOL:weather] 📍 Coordonnées trouvées: lat=${lat}, lon=${lon}`);
+          console.error(`[TOOL:weather] 📥 API Response payload (geo):`, JSON.stringify({
+            city: geoResponse.data[0].name,
+            country: geoResponse.data[0].country,
+            lat,
+            lon,
+          }, null, 2));
 
           // Obtenir la météo actuelle et les prévisions
+          console.error(`[TOOL:weather] 🔄 Appel API OpenWeatherMap (météo)...`);
+          const weatherApiRequest = {
+            url: "https://api.openweathermap.org/data/2.5/forecast",
+            params: {
+              lat,
+              lon,
+              units: "metric",
+              lang: "fr",
+            },
+          };
+          console.error(`[TOOL:weather] 📤 API Request payload (weather):`, JSON.stringify(weatherApiRequest, null, 2));
+          
           const weatherResponse = await axios.get(
             "https://api.openweathermap.org/data/2.5/forecast",
             {
@@ -142,9 +229,18 @@ export async function createMCPServer() {
               },
             }
           );
+          
+          console.error(`[TOOL:weather] 📥 API Response payload (weather):`, JSON.stringify({
+            city: weatherResponse.data.city.name,
+            forecastsCount: weatherResponse.data.list.length,
+            currentTemp: weatherResponse.data.list[0]?.main?.temp,
+            currentCondition: weatherResponse.data.list[0]?.weather[0]?.description,
+          }, null, 2));
 
           const current = weatherResponse.data.list[0];
           const forecasts = weatherResponse.data.list.slice(1, 9);
+          
+          console.error(`[TOOL:weather] ✅ Météo récupérée pour ${weatherResponse.data.city.name}`);
 
           const weatherText = `**Météo actuelle à ${weatherResponse.data.city.name}**
 
@@ -165,7 +261,10 @@ ${forecasts
   )
   .join("\n")}`;
 
-          return {
+          const duration = Date.now() - startTime;
+          console.error(`[TOOL:weather] ⏱️  Temps d'exécution: ${duration}ms`);
+          
+          const mcpResponse = {
             content: [
               {
                 type: "text",
@@ -173,13 +272,26 @@ ${forecasts
               },
             ],
           };
+          console.error(`[MCP-SERVER] 📤 Réponse weather envoyée (${weatherText.length} caractères)`);
+          console.error("[MCP-SERVER] 📥 Response payload:", JSON.stringify({
+            content: [{
+              type: mcpResponse.content[0].type,
+              textLength: mcpResponse.content[0].text.length,
+              textPreview: mcpResponse.content[0].text.substring(0, 200) + "...",
+            }],
+          }, null, 2));
+
+          return mcpResponse;
         }
 
         default:
           throw new Error(`Unknown tool: ${name}`);
       }
     } catch (error: any) {
-      return {
+      const duration = Date.now() - startTime;
+      console.error(`[TOOL:${name}] ❌ Erreur après ${duration}ms: ${error.message}`);
+      
+      const errorResponse = {
         content: [
           {
             type: "text",
@@ -188,6 +300,13 @@ ${forecasts
         ],
         isError: true,
       };
+      console.error(`[MCP-SERVER] 📤 Réponse d'erreur envoyée pour ${name}`);
+      console.error("[MCP-SERVER] 📥 Response payload (error):", JSON.stringify({
+        isError: errorResponse.isError,
+        content: errorResponse.content,
+      }, null, 2));
+      
+      return errorResponse;
     }
   });
 

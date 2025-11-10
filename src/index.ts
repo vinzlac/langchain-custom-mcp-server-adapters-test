@@ -34,13 +34,17 @@ async function main() {
         }
 
         console.log("\n🤔 Traitement en cours...\n");
+        console.log("─".repeat(60));
 
         try {
           const response = await client.ask(question);
+          
+          console.log("─".repeat(60));
           console.log("\n💬 Réponse:");
           console.log(response);
           console.log("\n");
         } catch (error: any) {
+          console.log("─".repeat(60));
           console.error("\n❌ Erreur:", error.message);
         }
 

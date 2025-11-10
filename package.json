@@ -1,7 +1,7 @@
 {
-  "name": "langchain-mcp-adapters-test",
+  "name": "langchain-custom-mcp-server-adapters-test",
   "version": "1.0.0",
-  "description": "Test project using langchain-mcp-adapters to automatically load MCP server tools",
+  "description": "Test project demonstrating automatic loading of custom MCP server tools using @langchain/mcp-adapters",
   "main": "dist/index.js",
   "type": "module",
   "scripts": {
