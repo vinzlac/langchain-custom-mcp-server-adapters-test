@@ -6,6 +6,8 @@
   "type": "module",
   "scripts": {
     "dev": "tsx watch src/index.ts",
+    "client": "tsx src/index.ts",
+    "mcp-server": "tsx src/mcpServerRunner.ts",
     "build": "tsc",
     "start": "node dist/index.js"
   },

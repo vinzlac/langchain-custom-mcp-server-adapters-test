@@ -1,10 +1,10 @@
 import { ChatOpenAI } from "@langchain/openai";
-import { AgentExecutor, createOpenAIFunctionsAgent } from "langchain/agents";
-import { ChatPromptTemplate, MessagesPlaceholder } from "@langchain/core/prompts";
+import { createAgent, ReactAgent } from "langchain";
+import { HumanMessage } from "@langchain/core/messages";
 import { MultiServerMCPClient } from "@langchain/mcp-adapters";
 import { config } from "./config.js";
 import { fileURLToPath } from "url";
-import { dirname, join } from "path";
+import { dirname, resolve } from "path";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -16,7 +16,7 @@ const __dirname = dirname(__filename);
 export class LangChainMCPClient {
   private model: ChatOpenAI;
   private mcpClient: MultiServerMCPClient;
-  private agentExecutor: AgentExecutor | null = null;
+  private agent: ReactAgent | null = null;
 
   constructor() {
     this.model = new ChatOpenAI({
@@ -27,11 +27,14 @@ export class LangChainMCPClient {
 
     // Configuration du serveur MCP local (stdio)
     // Le serveur MCP sera lancé en tant que sous-processus via tsx
+    // Utilise un chemin absolu pour fonctionner aussi bien avec tsx qu'après compilation
+    const mcpServerPath = resolve(__dirname, "mcpServerRunner.ts");
+    
     const mcpServerConfig = {
       searchWeatherServer: {
         transport: "stdio" as const,
         command: "npx",
-        args: ["-y", "tsx", join(__dirname, "mcpServerRunner.ts")],
+        args: ["-y", "tsx", mcpServerPath],
       },
     };
 
@@ -47,33 +50,19 @@ export class LangChainMCPClient {
       // getTools() charge tous les outils de tous les serveurs configurés
       const tools = await this.mcpClient.getTools();
 
-      // Créer le prompt pour l'agent
-      const prompt = ChatPromptTemplate.fromMessages([
-        [
-          "system",
-          `Tu es un assistant intelligent qui peut utiliser des outils pour répondre aux questions de l'utilisateur.
-          
+      // Créer le prompt système pour l'agent
+      const systemPrompt = `Tu es un assistant intelligent qui peut utiliser des outils pour répondre aux questions de l'utilisateur.
+
 Outils disponibles:
 ${tools.map((tool) => `- ${tool.name}: ${tool.description}`).join("\n")}
 
-Utilise les outils quand c'est nécessaire pour répondre aux questions de l'utilisateur.`,
-        ],
-        ["human", "{input}"],
-        new MessagesPlaceholder("agent_scratchpad"),
-      ]);
+Utilise les outils quand c'est nécessaire pour répondre aux questions de l'utilisateur.`;
 
-      // Créer l'agent avec les outils chargés automatiquement
-      const agent = await createOpenAIFunctionsAgent({
-        llm: this.model,
+      // Créer l'agent avec la nouvelle API de langchain 1.0.0
+      this.agent = createAgent({
+        model: this.model,
         tools,
-        prompt,
-      });
-
-      // Créer l'executor de l'agent
-      this.agentExecutor = new AgentExecutor({
-        agent,
-        tools,
-        verbose: true,
+        systemPrompt,
       });
 
       console.log(`✅ Agent initialisé avec ${tools.length} outils MCP chargés automatiquement`);
@@ -90,16 +79,20 @@ Utilise les outils quand c'est nécessaire pour répondre aux questions de l'uti
    * Pose une question à l'agent
    */
   async ask(question: string): Promise<string> {
-    if (!this.agentExecutor) {
+    if (!this.agent) {
       throw new Error("Agent non initialisé. Appelez initialize() d'abord.");
     }
 
     try {
-      const result = await this.agentExecutor.invoke({
-        input: question,
+      const result = await this.agent.invoke({
+        messages: [new HumanMessage(question)],
       });
 
-      return result.output;
+      // Extraire le dernier message de la réponse
+      const lastMessage = result.messages[result.messages.length - 1];
+      return typeof lastMessage.content === "string" 
+        ? lastMessage.content 
+        : JSON.stringify(lastMessage.content);
     } catch (error: any) {
       return `Erreur: ${error.message}`;
     }

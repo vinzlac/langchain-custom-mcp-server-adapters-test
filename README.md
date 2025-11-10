@@ -98,6 +98,18 @@ OPENAI_MODEL=gpt-4
 npm run dev
 ```
 
+### Lancer le client directement (sans compilation)
+
+```bash
+npm run client
+```
+
+### Lancer le serveur MCP seul (pour tests)
+
+```bash
+npm run mcp-server
+```
+
 ### Compiler le projet
 
 ```bash
@@ -109,6 +121,8 @@ npm run build
 ```bash
 npm start
 ```
+
+> **Note** : Les scripts `client` et `mcp-server` utilisent `tsx` pour exécuter directement les fichiers TypeScript sans compilation, ce qui est plus rapide pour le développement.
 
 Une fois lancé, vous pouvez poser des questions dans le terminal. Tapez `exit` ou `quit` pour quitter.
 
